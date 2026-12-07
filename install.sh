@@ -49,7 +49,7 @@ else
   cp "$CF" "$BK"
   printf '\n# Painel de reservas Mansao Eusebio\n%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$DOM" "$PORT" >> "$CF"
   if caddy validate --config "$CF" --adapter caddyfile >/dev/null 2>&1; then
-    systemctl reload caddy
+    systemctl reload caddy 2>/dev/null || /usr/local/bin/caddy reload --config "$CF" --adapter caddyfile 2>/dev/null || caddy reload --config "$CF" --adapter caddyfile
     echo "Caddyfile atualizado. Copia de seguranca: $BK"
   else
     cp "$BK" "$CF"
