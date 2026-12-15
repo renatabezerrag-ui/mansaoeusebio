@@ -316,7 +316,7 @@ async function iniciar(modoParear, numeroParear) {
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   sock = makeWASocket({
     version, auth: state, logger: pino({ level: 'silent' }),
-    browser: Browsers.windows('Chrome'), markOnlineOnConnect: false, syncFullHistory: false,
+    browser: Browsers.windows('Chrome'), markOnlineOnConnect: false, syncFullHistory: !!modoParear, shouldSyncHistoryMessage: () => !!modoParear,
     connectTimeoutMs: 60000, defaultQueryTimeoutMs: undefined, keepAliveIntervalMs: 20000,
   });
   sock.ev.on('creds.update', saveCreds);
@@ -341,9 +341,9 @@ async function iniciar(modoParear, numeroParear) {
       eu = jidNormalizedUser(sock.user.id);
       log('CONECTADO como', eu);
       if (modoParear) {
-        console.log('\n✅ CONECTADO! Agora estou recebendo as conversas antigas. Espere, pode levar uns 2 minutos...');
+        console.log('\n✅ CONECTADO! Agora estou recebendo as conversas antigas. Espere, pode levar de 3 a 7 minutos...');
         const ini = Date.now();
-        while (Date.now() - ini < 240000) { await dormir(5000); if (ultimoHistorico && Date.now() - ultimoHistorico > 45000) break; if (!ultimoHistorico && Date.now() - ini > 90000) break; }
+        while (Date.now() - ini < 420000) { await dormir(5000); if (ultimoHistorico && Date.now() - ultimoHistorico > 60000) break; if (!ultimoHistorico && Date.now() - ini > 180000) break; }
         const n = montarLeadsDoHistorico();
         fs.writeFileSync(path.join(DATA, 'revisar.flag'), '1');
         console.log(`Conversas do anúncio encontradas: ${n}`);
