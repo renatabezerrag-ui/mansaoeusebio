@@ -231,16 +231,21 @@ async function comando(texto) {
   }
 }
 
+process.on('unhandledRejection', (e) => log('aviso:', e?.message || e));
+process.on('uncaughtException', (e) => log('erro:', e?.message || e));
+
 async function iniciar(modoParear, numeroParear) {
   const { state, saveCreds } = await useMultiFileAuthState(path.join(DATA, 'sessao'));
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   sock = makeWASocket({
     version, auth: state, logger: pino({ level: 'silent' }),
     browser: Browsers.ubuntu('Chrome'), markOnlineOnConnect: false, syncFullHistory: false,
+    connectTimeoutMs: 60000, defaultQueryTimeoutMs: undefined, keepAliveIntervalMs: 20000,
   });
   sock.ev.on('creds.update', saveCreds);
   let pediuCodigo = false;
   sock.ev.on('connection.update', async (u) => {
+    if (modoParear && u.connection) log('conexao:', u.connection);
     if (modoParear && u.qr && numeroParear === 'qr') {
       console.clear();
       console.log('\nNo WhatsApp Business: Dispositivos conectados > Conectar dispositivo > aponte a camera para este QR:\n');
