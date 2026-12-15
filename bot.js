@@ -120,7 +120,8 @@ Responda SOMENTE com um JSON, sem nada antes ou depois:
 - "avisar_renata": preencha quando a regra mandar passar para a Renata, quando marcar visita, ou quando o cliente quiser fechar. Escreva curto, com o que ela precisa saber.
 - "visita": preencha só quando dia e horário estiverem combinados com o cliente.`;
   const hist = lead.historico.slice(-40).map(h => `${h.de === 'cliente' ? 'CLIENTE' : 'RENATA'} (${h.quando}): ${h.texto}`).join('\n');
-  const user = `Conversa completa com o cliente ${lead.nome || ''} (${lead.numero || lead.jid}):\n\n${hist}\n\nEscreva a próxima resposta da Renata seguindo as regras. Lembre: leia tudo, responda só o que foi perguntado.`;
+  const atraso = lead.retomada ? `\n\nATENÇÃO: a última mensagem do cliente ficou SEM RESPOSTA desde ${lead.historico[lead.historico.length - 1].quando}. Comece pedindo desculpa pela demora, de forma curta e natural (ex.: "Oi, desculpa a demora!"), e responda o que ele perguntou. Se a data que ele pediu já passou, não ofereça essa data: pergunte se ainda tem interesse em outra. Se a conversa já estava encerrada ou o cliente disse que não queria mais, devolva "mensagens": [].` : '';
+  const user = `Conversa completa com o cliente ${lead.nome || ''} (${lead.numero || lead.jid}):\n\n${hist}${atraso}\n\nEscreva a próxima resposta da Renata seguindo as regras. Lembre: leia tudo, responda só o que foi perguntado.`;
   const r = await iaCli().messages.create({
     model: CFG.modelo, max_tokens: 900, system: sistema,
     messages: [{ role: 'user', content: user }],
@@ -193,6 +194,7 @@ async function responder(jid) {
   }
   await sock.sendPresenceUpdate('paused', jid).catch(() => {});
   lead.respostas = [...ultimaHora, Date.now()];
+  lead.retomada = false;
   salvar();
   if (dec.visita) lead.visita = dec.visita;
   if (dec.avisar || dec.visita) {
@@ -226,9 +228,82 @@ async function comando(texto) {
     const n = t.replace(/\D/g, '');
     const l = Object.values(leads).find(x => (x.numero || x.jid).includes(n));
     if (l) { l.pausadoAte = 0; salvar(); await avisarRenata(`Voltei a atender ${l.nome || l.numero}.`); }
+  } else if (t === '#revisar') {
+    montarLeadsDoHistorico(); revisarPendentes().catch(e => log('ERRO revisão', e.message));
   } else if (t === '#ajuda') {
-    await avisarRenata('#pausar — para tudo\n#ligar — volta a atender\n#status — situação\n#incluir 85999999999 — atender um número\n#retomar 85999999999 — voltar a atender quem você assumiu');
+    await avisarRenata('#pausar — para tudo\n#ligar — volta a atender\n#status — situação\n#incluir 85999999999 — atender um número\n#retomar 85999999999 — voltar a atender quem você assumiu\n#revisar — revisar e responder as conversas pendentes do anúncio');
   }
+}
+
+// ---------- etiqueta "Casa Eusébio" ----------
+async function garantirEtiqueta() {
+  if (labelCasa) return labelCasa;
+  try {
+    const id = '9177';
+    await sock.addLabel(eu, { id, name: 'Casa Eusébio', color: 2, deleted: false });
+    labelCasa = id; log('etiqueta Casa Eusébio criada', id);
+  } catch (e) { log('não consegui criar etiqueta', e.message); }
+  return labelCasa;
+}
+async function etiquetar(jid) {
+  const lead = leads[jid];
+  if (!lead || lead.etiquetado) return;
+  const id = await garantirEtiqueta();
+  if (!id) return;
+  try { await sock.addChatLabel(jid, id); lead.etiquetado = true; salvar(); } catch (e) { log('etiqueta falhou', jid, e.message); }
+}
+
+// ---------- revisar conversas antigas (histórico que o celular manda ao conectar) ----------
+const historicoBruto = {}; // jid -> [{fromMe, texto, ts, ad}]
+let ultimoHistorico = 0;
+const HIST_FILE = path.join(DATA, 'historico-bruto.json');
+function guardarHistorico(messages) {
+  for (const msg of messages || []) {
+    const jid = msg.key?.remoteJid;
+    if (!jid || !jid.endsWith('@s.whatsapp.net')) continue;
+    const ts = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
+    if (!ts || Date.now() / 1000 - ts > 30 * 86400) continue; // só últimos 30 dias
+    const texto = textoDe(msg);
+    const ad = anuncioDe(msg);
+    const lead = ehLeadDaCasa(msg);
+    (historicoBruto[jid] = historicoBruto[jid] || []).push({ fromMe: !!msg.key.fromMe, texto: texto || `[${tipoDe(msg)}]`, ts, ad: ad?.title || '', lead: !!lead, nome: msg.pushName || '' });
+  }
+  ultimoHistorico = Date.now();
+  try { fs.writeFileSync(HIST_FILE, JSON.stringify(historicoBruto)); } catch {}
+}
+function montarLeadsDoHistorico() {
+  let bruto = historicoBruto;
+  if (!Object.keys(bruto).length) { try { bruto = JSON.parse(fs.readFileSync(HIST_FILE, 'utf8')); } catch { return 0; } }
+  let n = 0;
+  for (const [jid, lista] of Object.entries(bruto)) {
+    if (!lista.some(m => m.lead)) continue; // só conversas que vieram do anúncio da casa
+    const vistos = new Set();
+    const ord = lista.filter(m => { const k = m.ts + m.texto + m.fromMe; if (vistos.has(k)) return false; vistos.add(k); return true; }).sort((a, b) => a.ts - b.ts);
+    const quando = ts => new Date(ts * 1000).toLocaleString('pt-BR', { timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const nome = (ord.find(m => !m.fromMe && m.nome) || {}).nome || '';
+    const historico = ord.map(m => ({ de: m.fromMe ? 'renata' : 'cliente', texto: (m.ad && !m.fromMe ? `[veio do anúncio "${m.ad}"] ` : '') + m.texto, quando: quando(m.ts) }));
+    const antigo = leads[jid];
+    if (antigo && antigo.historico.length >= historico.length) continue;
+    leads[jid] = { ...(antigo || {}), jid, numero: jid.split('@')[0], nome: antigo?.nome || nome, historico, desde: antigo?.desde || ord[0].ts * 1000, origem: 'historico' };
+    n++;
+  }
+  salvar();
+  return n;
+}
+async function revisarPendentes() {
+  const pend = Object.values(leads).filter(l => !l.ignorar && l.historico.length && l.historico[l.historico.length - 1].de === 'cliente' && !l.revisado);
+  await avisarRenata(`🔎 Revisei as conversas do anúncio: ${Object.keys(leads).length} da casa, ${pend.length} sem resposta. Vou responder as pendentes com calma, uma de cada vez.`);
+  const feitos = [];
+  for (const l of pend) {
+    if (estado.pausadoGeral) break;
+    l.retomada = true; l.revisado = true; salvar();
+    const antes = l.historico.length;
+    await responder(l.jid).catch(e => log('ERRO revisar', e.message));
+    if (l.historico.length > antes) feitos.push(l.nome || l.numero);
+    await dormir(60000 + Math.random() * 60000); // 1 a 2 minutos entre clientes
+  }
+  for (const l of Object.values(leads)) await etiquetar(l.jid);
+  await avisarRenata(`✅ Revisão terminada. Respondi: ${feitos.length ? feitos.join(', ') : 'ninguém (nada pendente)'}.`);
 }
 
 process.on('unhandledRejection', (e) => log('aviso:', e?.message || e));
@@ -263,8 +338,18 @@ async function iniciar(modoParear, numeroParear) {
     if (u.connection === 'open') {
       eu = jidNormalizedUser(sock.user.id);
       log('CONECTADO como', eu);
-      if (modoParear) { console.log('\n✅ CONECTADO! Pode fechar com Ctrl+C se não fechar sozinho.'); await dormir(4000); process.exit(0); }
+      if (modoParear) {
+        console.log('\n✅ CONECTADO! Agora estou recebendo as conversas antigas. Espere, pode levar uns 2 minutos...');
+        const ini = Date.now();
+        while (Date.now() - ini < 240000) { await dormir(5000); if (ultimoHistorico && Date.now() - ultimoHistorico > 45000) break; if (!ultimoHistorico && Date.now() - ini > 90000) break; }
+        const n = montarLeadsDoHistorico();
+        fs.writeFileSync(path.join(DATA, 'revisar.flag'), '1');
+        console.log(`Conversas do anúncio encontradas: ${n}`);
+        process.exit(0);
+      }
       await avisarRenata('▶️ Atendente da Casa Eusébio LIGADO. Mande #ajuda para ver os comandos.');
+      const flag = path.join(DATA, 'revisar.flag');
+      if (fs.existsSync(flag)) { fs.unlinkSync(flag); setTimeout(() => { montarLeadsDoHistorico(); revisarPendentes().catch(e => log('ERRO revisão', e.message)); }, 20000); }
     }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
@@ -274,6 +359,7 @@ async function iniciar(modoParear, numeroParear) {
       setTimeout(() => iniciar(modoParear, numeroParear), modoParear ? 1000 : 5000);
     }
   });
+  sock.ev.on('messaging-history.set', ({ messages }) => { guardarHistorico(messages); log('histórico recebido', (messages || []).length, 'mensagens'); });
   sock.ev.on('labels.edit', (l) => { if (!l.deleted && /casa eus[eé]bio/i.test(l.name || '')) { labelCasa = l.id; log('etiqueta Casa Eusébio', l.id); } });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
@@ -302,7 +388,7 @@ async function iniciar(modoParear, numeroParear) {
           if (!origem) continue; // NÃO é da casa: ignora sem olhar
           lead = leads[jid] = { jid, numero: jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0] : '', nome: msg.pushName || '', historico: [], desde: Date.now(), origem };
           log('novo cliente da casa', jid, origem);
-          if (labelCasa) sock.addChatLabel(jid, labelCasa).catch(e => log('etiqueta falhou', e.message));
+          etiquetar(jid).catch(() => {});
         }
         if (lead.ignorar) continue;
         if (msg.pushName && !lead.nome) lead.nome = msg.pushName;
@@ -317,7 +403,7 @@ async function iniciar(modoParear, numeroParear) {
   });
 }
 
-module.exports = { ehLeadDaCasa, analisar, calendarioTexto, textoDe, tipoDe, iniciar };
+module.exports = { guardarHistorico, montarLeadsDoHistorico, ehLeadDaCasa, analisar, calendarioTexto, textoDe, tipoDe, iniciar };
 
 if (require.main === module) {
   const i = process.argv.indexOf('--parear');
