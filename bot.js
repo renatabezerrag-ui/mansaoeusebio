@@ -321,7 +321,7 @@ module.exports = { ehLeadDaCasa, analisar, calendarioTexto, textoDe, tipoDe, ini
 
 if (require.main === module) {
   const i = process.argv.indexOf('--parear');
-  if (i > 0) iniciar(true, (process.argv[i + 1] || '').replace(/\D/g, ''));
+  if (i > 0) { const a = process.argv[i + 1] || 'qr'; iniciar(true, a === 'qr' ? 'qr' : a.replace(/\D/g, '')); }
   else {
     if (!process.env.ANTHROPIC_API_KEY) { console.error('Falta a chave ANTHROPIC_API_KEY no arquivo .env'); process.exit(1); }
     iniciar(false);
