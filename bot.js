@@ -143,7 +143,9 @@ function analisar(txt) {
 }
 
 // ---------- WhatsApp ----------
+const LABEL_FILE = path.join(DATA, 'etiqueta.txt');
 let sock, eu, labelCasa = null;
+try { labelCasa = fs.readFileSync(LABEL_FILE, 'utf8').trim() || null; } catch {}
 const enviadosPeloBot = new Set();
 const timers = {};
 
@@ -241,7 +243,7 @@ async function garantirEtiqueta() {
   try {
     const id = '9177';
     await sock.addLabel(eu, { id, name: 'Casa Eusébio', color: 2, deleted: false });
-    labelCasa = id; log('etiqueta Casa Eusébio criada', id);
+    labelCasa = id; try { fs.writeFileSync(LABEL_FILE, id); } catch {} log('etiqueta Casa Eusébio criada', id);
   } catch (e) { log('não consegui criar etiqueta', e.message); }
   return labelCasa;
 }
@@ -360,7 +362,7 @@ async function iniciar(modoParear, numeroParear) {
     }
   });
   sock.ev.on('messaging-history.set', ({ messages }) => { guardarHistorico(messages); log('histórico recebido', (messages || []).length, 'mensagens'); });
-  sock.ev.on('labels.edit', (l) => { if (!l.deleted && /casa eus[eé]bio/i.test(l.name || '')) { labelCasa = l.id; log('etiqueta Casa Eusébio', l.id); } });
+  sock.ev.on('labels.edit', (l) => { if (!l.deleted && /casa eus[eé]bio/i.test(l.name || '')) { labelCasa = l.id; try { fs.writeFileSync(LABEL_FILE, String(l.id)); } catch {} log('etiqueta Casa Eusébio', l.id); } });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
