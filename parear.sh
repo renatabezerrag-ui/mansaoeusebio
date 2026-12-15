@@ -5,12 +5,12 @@
 APP=/opt/casa-eusebio-atendente
 cd "$APP"
 if ! grep -q '^ANTHROPIC_API_KEY=sk-' .env; then echo "ERRO: falta a chave do Claude. Faca o passo da chave antes."; exit 1; fi
-NUM=558599119629
-[ "$1" = "com9" ] && NUM=5585999119629
+NUM=qr
+[ -n "$1" ] && NUM=$1
 systemctl stop casa-eusebio-atendente 2>/dev/null
 rm -rf "$APP/dados/sessao"
 set -a; . ./.env; set +a
-echo "Numero usado: $NUM"
+PATH="$APP/node/bin:$PATH" npm install --omit=dev --no-audit --no-fund --loglevel=error >/dev/null 2>&1
 "$APP/node/bin/node" bot.js --parear $NUM || { echo "Nao conectou. Mande print para o Claude."; exit 1; }
 systemctl enable --now casa-eusebio-atendente >/dev/null 2>&1
 sleep 5

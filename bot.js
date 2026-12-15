@@ -241,7 +241,12 @@ async function iniciar(modoParear, numeroParear) {
   sock.ev.on('creds.update', saveCreds);
   let pediuCodigo = false;
   sock.ev.on('connection.update', async (u) => {
-    if (modoParear && u.qr && !pediuCodigo && !sock.authState.creds.registered) {
+    if (modoParear && u.qr && numeroParear === 'qr') {
+      console.clear();
+      console.log('\nNo WhatsApp Business: Dispositivos conectados > Conectar dispositivo > aponte a camera para este QR:\n');
+      require('qrcode-terminal').generate(u.qr, { small: true });
+      console.log('\n(o QR muda sozinho a cada 20 segundos, e normal)\n');
+    } else if (modoParear && u.qr && !pediuCodigo && !sock.authState.creds.registered) {
       pediuCodigo = true;
       const code = await sock.requestPairingCode(numeroParear);
       console.log('\n==========================================');
