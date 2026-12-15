@@ -260,7 +260,8 @@ async function iniciar(modoParear, numeroParear) {
       const code = u.lastDisconnect?.error?.output?.statusCode;
       log('conexão caiu', code);
       if (code === DisconnectReason.loggedOut) { log('DESCONECTADO pelo celular. Precisa parear de novo.'); process.exit(1); }
-      setTimeout(() => iniciar(modoParear, numeroParear), 5000);
+      if (modoParear && code === DisconnectReason.restartRequired) { console.log('Código aceito, finalizando a conexão...'); return iniciar(modoParear, numeroParear); }
+      setTimeout(() => iniciar(modoParear, numeroParear), modoParear ? 1000 : 5000);
     }
   });
   sock.ev.on('labels.edit', (l) => { if (!l.deleted && /casa eus[eé]bio/i.test(l.name || '')) { labelCasa = l.id; log('etiqueta Casa Eusébio', l.id); } });
