@@ -8,7 +8,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const {
   default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion,
   DisconnectReason, Browsers, jidNormalizedUser,
-} = require('@whiskeysockets/baileys');
+} = require('baileys');
 
 const BASE = __dirname;
 const DATA = path.join(BASE, 'dados');
