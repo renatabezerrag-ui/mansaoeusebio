@@ -144,7 +144,7 @@ function analisar(txt) {
 
 // ---------- WhatsApp ----------
 const LABEL_FILE = path.join(DATA, 'etiqueta.txt');
-let sock, eu, labelCasa = null;
+let sock, eu, labelCasa = null, tentativas = 0;
 try { labelCasa = fs.readFileSync(LABEL_FILE, 'utf8').trim() || null; } catch {}
 const enviadosPeloBot = new Set();
 const timers = {};
@@ -338,7 +338,7 @@ async function iniciar(modoParear, numeroParear) {
       console.log('"Conectar com número de telefone" e digite o código acima.\n');
     }
     if (u.connection === 'open') {
-      eu = jidNormalizedUser(sock.user.id);
+      eu = jidNormalizedUser(sock.user.id); tentativas = 0;
       log('CONECTADO como', eu);
       if (modoParear) {
         console.log('\n✅ CONECTADO! Agora estou recebendo as conversas antigas. Espere, pode levar de 3 a 7 minutos...');
@@ -358,7 +358,7 @@ async function iniciar(modoParear, numeroParear) {
       log('conexão caiu', code);
       if (code === DisconnectReason.loggedOut) { log('DESCONECTADO pelo celular. Precisa parear de novo.'); process.exit(1); }
       if (modoParear && code === DisconnectReason.restartRequired) { console.log('Código aceito, finalizando a conexão...'); return iniciar(modoParear, numeroParear); }
-      setTimeout(() => iniciar(modoParear, numeroParear), modoParear ? 1000 : 5000);
+      tentativas = (tentativas || 0) + 1; setTimeout(() => iniciar(modoParear, numeroParear), Math.min(60000, 5000 * tentativas));
     }
   });
   sock.ev.on('messaging-history.set', ({ messages }) => { guardarHistorico(messages); log('histórico recebido', (messages || []).length, 'mensagens'); });
