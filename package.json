@@ -1,0 +1,11 @@
+{
+  "name": "casa-eusebio-atendente",
+  "version": "1.0.0",
+  "private": true,
+  "main": "bot.js",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.39.0",
+    "@whiskeysockets/baileys": "6.7.18",
+    "pino": "^9.6.0"
+  }
+}
