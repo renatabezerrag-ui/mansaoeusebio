@@ -374,6 +374,16 @@ async function iniciar(modoParear, numeroParear) {
   sock.ev.on('labels.edit', (l) => { if (!l.deleted && /casa eus[eé]bio/i.test(l.name || '')) { labelCasa = l.id; try { fs.writeFileSync(LABEL_FILE, String(l.id)); } catch {} log('etiqueta Casa Eusébio', l.id); } });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    for (const msg of messages) {
+      const j = msg.key?.remoteJid || '';
+      if (!msg.key?.fromMe && !j.endsWith('@g.us') && !j.includes('broadcast') && !j.endsWith('@newsletter')) {
+        const m = msg.message || {};
+        const chaves = Object.keys(m).join(',');
+        const temCtx = JSON.stringify(m).includes('contextInfo');
+        const temAd = !!anuncioDe(msg);
+        log('DIAG chegou', type, j.split('@')[1] || '', 'tipos:', chaves || '(vazio)', 'ctx:', temCtx, 'anuncio:', temAd, 'stub:', msg.messageStubType || '', 'txt:', JSON.stringify(textoDe(msg).slice(0, 40)));
+      }
+    }
     if (type !== 'notify') return;
     for (const msg of messages) {
       try {
