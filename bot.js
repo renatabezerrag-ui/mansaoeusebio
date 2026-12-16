@@ -279,6 +279,7 @@ async function etiquetar(jid) {
 
 // ---------- revisar conversas antigas (histórico que o celular manda ao conectar) ----------
 const historicoBruto = {}; // jid -> [{fromMe, texto, ts, ad}]
+try { Object.assign(historicoBruto, JSON.parse(fs.readFileSync(path.join(DATA, 'historico-bruto.json'), 'utf8'))); } catch {}
 let ultimoHistorico = 0;
 const HIST_FILE = path.join(DATA, 'historico-bruto.json');
 function guardarHistorico(messages) {
@@ -338,7 +339,7 @@ async function iniciar(modoParear, numeroParear) {
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   sock = makeWASocket({
     version, auth: state, logger: pino({ level: 'warn' }, pino.destination({ dest: path.join(DATA, 'baileys.log'), sync: false })),
-    browser: Browsers.windows('Chrome'), markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => !!modoParear,
+    browser: Browsers.windows('Chrome'), markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => true,
     connectTimeoutMs: 60000, defaultQueryTimeoutMs: undefined, keepAliveIntervalMs: 20000,
   });
   sock.ev.on('creds.update', saveCreds);
