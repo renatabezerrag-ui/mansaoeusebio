@@ -5,7 +5,7 @@
   "main": "bot.js",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
-    "baileys": "6.7.24",
+    "baileys": "7.2.3",
     "pino": "^9.6.0",
     "qrcode-terminal": "^0.12.0"
   }

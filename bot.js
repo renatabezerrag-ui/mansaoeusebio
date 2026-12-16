@@ -246,6 +246,19 @@ async function comando(texto) {
   }
 }
 
+const PALAVRAS_CASA = /mans[aã]o|eus[eé]bio|hospedagem|di[aá]ria|r[eé]veillon|carnaval|piscina|su[ií]tes|casa eus|espa[cç]o eus|aluguel da casa|alugar a casa/i;
+const leadsIgnorados = new Set();
+const chatsEtiquetados = new Set();
+try { for (const j of JSON.parse(fs.readFileSync(path.join(DATA, 'etiquetados.json'), 'utf8'))) chatsEtiquetados.add(j); } catch {}
+function historicoDoNumero(pn) {
+  let bruto; try { bruto = JSON.parse(fs.readFileSync(HIST_FILE, 'utf8')); } catch { return []; }
+  const lista = bruto[pn] || [];
+  const vistos = new Set();
+  const quando = ts => new Date(ts * 1000).toLocaleString('pt-BR', { timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return lista.filter(m => { const k = m.ts + m.texto + m.fromMe; if (vistos.has(k)) return false; vistos.add(k); return true; })
+    .sort((a, b) => a.ts - b.ts).map(m => ({ de: m.fromMe ? 'renata' : 'cliente', texto: m.texto, quando: quando(m.ts) }));
+}
+
 // ---------- etiqueta "Casa Eusébio" ----------
 async function garantirEtiqueta() {
   if (labelCasa) return labelCasa;
@@ -371,6 +384,11 @@ async function iniciar(modoParear, numeroParear) {
     }
   });
   sock.ev.on('messaging-history.set', ({ messages }) => { guardarHistorico(messages); log('histórico recebido', (messages || []).length, 'mensagens'); });
+  sock.ev.on('labels.association', ({ association, type }) => {
+    if (!association || association.type !== 'chat' || !labelCasa || String(association.labelId) !== String(labelCasa)) return;
+    if (type === 'remove') chatsEtiquetados.delete(association.chatId); else chatsEtiquetados.add(association.chatId);
+    try { fs.writeFileSync(path.join(DATA, 'etiquetados.json'), JSON.stringify([...chatsEtiquetados])); } catch {}
+  });
   sock.ev.on('labels.edit', (l) => { if (!l.deleted && /casa eus[eé]bio/i.test(l.name || '')) { labelCasa = l.id; try { fs.writeFileSync(LABEL_FILE, String(l.id)); } catch {} log('etiqueta Casa Eusébio', l.id); } });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
@@ -391,7 +409,7 @@ async function iniciar(modoParear, numeroParear) {
         if (!jid || jid.endsWith('@g.us') || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) continue;
         const texto = textoDe(msg);
         // Comandos da Renata: ela manda mensagem para ela mesma
-        if (msg.key.fromMe && eu && jidNormalizedUser(jid) === eu) { if (texto.startsWith('#')) await comando(texto); continue; }
+        if (msg.key.fromMe && eu && (jidNormalizedUser(jid) === eu || (sock.user?.lid && jidNormalizedUser(jid) === jidNormalizedUser(sock.user.lid)))) { if (texto.startsWith('#')) await comando(texto); continue; }
         if (msg.key.fromMe) {
           // Renata respondeu à mão numa conversa da casa: o robô para de responder ali
           if (leads[jid] && !enviadosPeloBot.has(msg.key.id)) {
@@ -403,13 +421,26 @@ async function iniciar(modoParear, numeroParear) {
           continue;
         }
         // Mensagem de cliente
+        const pn = (msg.key.remoteJidAlt && msg.key.remoteJidAlt.endsWith('@s.whatsapp.net')) ? jidNormalizedUser(msg.key.remoteJidAlt) : (jid.endsWith('@s.whatsapp.net') ? jid : null);
+        if (!leads[jid] && pn && leads[pn]) { leads[jid] = { ...leads[pn], jid, numero: pn.split('@')[0] }; delete leads[pn]; salvar(); }
         let lead = leads[jid];
+        if (!lead && pn && !leadsIgnorados.has(jid)) {
+          // conversa que já existia antes: olha o histórico guardado e a etiqueta
+          const hist = historicoDoNumero(pn);
+          const etiq = chatsEtiquetados.has(jid) || chatsEtiquetados.has(pn);
+          const textoTodo = hist.map(h => h.texto).join(' ') + ' ' + texto;
+          if (etiq || (hist.length && PALAVRAS_CASA.test(textoTodo))) {
+            lead = leads[jid] = { jid, numero: pn.split('@')[0], nome: msg.pushName || '', historico: hist, desde: Date.now(), origem: etiq ? 'etiqueta' : 'historico' };
+            log('conversa antiga da casa reconhecida', jid, lead.origem, hist.length, 'msgs');
+            etiquetar(jid).catch(() => {});
+          }
+        }
         if (!lead) {
           const origem = ehLeadDaCasa(msg);
           const adx = anuncioDe(msg);
           if (adx) log('mensagem de anúncio, título:', JSON.stringify((adx.title || '').slice(0, 60)), 'corpo:', JSON.stringify((adx.body || '').slice(0, 60)), origem ? '=> CASA' : '=> outro anúncio');
-          if (!origem) continue; // NÃO é da casa: ignora sem olhar
-          lead = leads[jid] = { jid, numero: jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0] : '', nome: msg.pushName || '', historico: [], desde: Date.now(), origem };
+          if (!origem) { leadsIgnorados.add(jid); continue; } // NÃO é da casa: ignora sem olhar
+          lead = leads[jid] = { jid, numero: pn ? pn.split('@')[0] : '', nome: msg.pushName || '', historico: [], desde: Date.now(), origem };
           log('novo cliente da casa', jid, origem);
           etiquetar(jid).catch(() => {});
         }
