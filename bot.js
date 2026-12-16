@@ -324,7 +324,7 @@ async function iniciar(modoParear, numeroParear) {
   const { state, saveCreds } = await useMultiFileAuthState(path.join(DATA, 'sessao'));
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   sock = makeWASocket({
-    version, auth: state, logger: pino({ level: 'silent' }),
+    version, auth: state, logger: pino({ level: 'warn' }, pino.destination({ dest: path.join(DATA, 'baileys.log'), sync: false })),
     browser: Browsers.windows('Chrome'), markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => !!modoParear,
     connectTimeoutMs: 60000, defaultQueryTimeoutMs: undefined, keepAliveIntervalMs: 20000,
   });
