@@ -1,7 +1,8 @@
 #!/bin/bash
 A=/opt/casa-eusebio-atendente
 echo "===== SERVICO: $(systemctl is-active casa-eusebio-atendente) ====="
-grep -q '^ANTHROPIC_API_KEY=sk-' $A/.env && echo "chave: OK" || echo "chave: FALTANDO"
-ls $A/dados/sessao/creds.json >/dev/null 2>&1 && echo "sessao WhatsApp: existe" || echo "sessao WhatsApp: NAO EXISTE"
-echo "===== ULTIMAS LINHAS ====="
-tail -n 40 $A/dados/atendente.log 2>/dev/null | cut -c1-150
+echo "===== MENSAGENS QUE CHEGARAM ====="
+grep -c "DIAG chegou" $A/dados/atendente.log
+grep "DIAG chegou" $A/dados/atendente.log | tail -n 5 | cut -c1-160
+echo "===== ERROS INTERNOS DO WHATSAPP ====="
+tail -n 12 $A/dados/baileys.log 2>/dev/null | sed 's/"time":[0-9]*,//; s/"pid":[0-9]*,"hostname":"[^"]*",//' | cut -c1-200
