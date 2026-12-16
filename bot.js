@@ -316,7 +316,7 @@ async function iniciar(modoParear, numeroParear) {
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   sock = makeWASocket({
     version, auth: state, logger: pino({ level: 'silent' }),
-    browser: Browsers.windows('Chrome'), markOnlineOnConnect: false, syncFullHistory: !!modoParear, shouldSyncHistoryMessage: () => !!modoParear,
+    browser: Browsers.windows('Chrome'), markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => !!modoParear,
     connectTimeoutMs: 60000, defaultQueryTimeoutMs: undefined, keepAliveIntervalMs: 20000,
   });
   sock.ev.on('creds.update', saveCreds);
