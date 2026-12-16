@@ -1,2 +1,2 @@
 #!/bin/bash
-cd /opt/casa-eusebio-atendente && curl -fsSL -o bot.js https://raw.githubusercontent.com/renatabezerrag-ui/mansaoeusebio/a682b92cd2f1eebf0acd91b916d6c449312f22e0/bot.js && systemctl restart casa-eusebio-atendente && sleep 8 && echo "ATENDENTE: $(systemctl is-active casa-eusebio-atendente)" && tail -n 5 dados/atendente.log | cut -c1-140
+cd /opt/casa-eusebio-atendente && curl -fsSL -o bot.js https://raw.githubusercontent.com/renatabezerrag-ui/mansaoeusebio/da8834a8b1db7cb15840978aa65b40764f420731/bot.js && systemctl restart casa-eusebio-atendente && sleep 8 && echo "ATENDENTE: $(systemctl is-active casa-eusebio-atendente)" && tail -n 5 dados/atendente.log | cut -c1-140
