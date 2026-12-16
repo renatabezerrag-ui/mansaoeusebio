@@ -60,17 +60,20 @@ function tipoDe(msg) {
   return 'texto';
 }
 function anuncioDe(msg) {
-  const m = msg.message || {};
-  const inner = m.ephemeralMessage?.message || m;
-  const ctx = inner.extendedTextMessage?.contextInfo || inner.imageMessage?.contextInfo
-    || inner.conversation?.contextInfo || inner.messageContextInfo || null;
-  return ctx?.externalAdReply || null;
+  // procura o "veio do anúncio" em qualquer parte da mensagem
+  const achar = (o, d) => {
+    if (!o || typeof o !== 'object' || d > 6) return null;
+    if (o.externalAdReply) return o.externalAdReply;
+    for (const k of Object.keys(o)) { const r = achar(o[k], d + 1); if (r) return r; }
+    return null;
+  };
+  return achar(msg.message, 0);
 }
 
 // Decide se uma conversa NOVA é da Casa Eusébio. Só entra aqui o que veio do anúncio da mansão.
 function ehLeadDaCasa(msg) {
   const ad = anuncioDe(msg);
-  if (ad && (ANUNCIO_TITULO.test(ad.title || '') || ANUNCIO_TITULO.test(ad.body || ''))) return 'anuncio';
+  if (ad && [ad.title, ad.body, ad.sourceUrl, ad.ctwaClid ? '' : ''].some(x => ANUNCIO_TITULO.test(x || '') || /mans[aã]o|eus[eé]bio|espaco\.?eusebio/i.test(x || ''))) return 'anuncio';
   if (FRASE_ANUNCIO.test(textoDe(msg))) return 'frase-do-anuncio';
   return null;
 }
@@ -156,7 +159,13 @@ async function enviar(jid, conteudo) {
 }
 async function avisarRenata(texto) {
   if (!eu) return;
-  try { await enviar(eu, { text: `🏠 *Atendente Casa Eusébio*\n${texto}` }); } catch (e) { log('ERRO aviso', e.message); }
+  const t = { text: `🏠 *Atendente Casa Eusébio*\n${texto}` };
+  try { await enviar(eu, t); }
+  catch (e) {
+    const lid = sock.user?.lid ? jidNormalizedUser(sock.user.lid) : null;
+    log('ERRO aviso', e.message, 'tentando', lid || '-');
+    if (lid) { try { await enviar(lid, t); } catch (e2) { log('ERRO aviso lid', e2.message); } }
+  }
 }
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 const agoraTxt = () => new Date().toLocaleString('pt-BR', { timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -308,7 +317,7 @@ async function revisarPendentes() {
   await avisarRenata(`✅ Revisão terminada. Respondi: ${feitos.length ? feitos.join(', ') : 'ninguém (nada pendente)'}.`);
 }
 
-process.on('unhandledRejection', (e) => log('aviso:', e?.message || e));
+process.on('unhandledRejection', (e) => log('aviso:', e?.message || e, (e?.stack || '').split('\n').slice(1, 3).join(' | ').slice(0, 200)));
 process.on('uncaughtException', (e) => log('erro:', e?.message || e));
 
 async function iniciar(modoParear, numeroParear) {
@@ -387,6 +396,8 @@ async function iniciar(modoParear, numeroParear) {
         let lead = leads[jid];
         if (!lead) {
           const origem = ehLeadDaCasa(msg);
+          const adx = anuncioDe(msg);
+          if (adx) log('mensagem de anúncio, título:', JSON.stringify((adx.title || '').slice(0, 60)), 'corpo:', JSON.stringify((adx.body || '').slice(0, 60)), origem ? '=> CASA' : '=> outro anúncio');
           if (!origem) continue; // NÃO é da casa: ignora sem olhar
           lead = leads[jid] = { jid, numero: jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0] : '', nome: msg.pushName || '', historico: [], desde: Date.now(), origem };
           log('novo cliente da casa', jid, origem);
