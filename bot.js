@@ -40,6 +40,7 @@ function log(...a) {
 let leads = {};
 try { leads = JSON.parse(fs.readFileSync(LEADS_FILE, 'utf8')); } catch {}
 let estado = { pausadoGeral: false };
+for (const l of Object.values(leads)) if (l.origem === 'historico' && !l.ignorar) l.ignorar = true;
 for (const l of Object.values(leads)) if (!l.ultimaAtividade) l.ultimaAtividade = (l.respostas || []).slice(-1)[0] || l.desde || Date.now();
 const salvar = () => fs.writeFileSync(LEADS_FILE, JSON.stringify(leads, null, 1));
 
@@ -129,7 +130,7 @@ Responda SOMENTE com um JSON, sem nada antes ou depois:
   const atraso = lead.retomada ? `\n\nATENÇÃO: a última mensagem do cliente ficou SEM RESPOSTA desde ${lead.historico[lead.historico.length - 1].quando}. Comece pedindo desculpa pela demora, de forma curta e natural (ex.: "Oi, desculpa a demora!"), e responda o que ele perguntou. Se a data que ele pediu já passou, não ofereça essa data: pergunte se ainda tem interesse em outra. Se a conversa já estava encerrada ou o cliente disse que não queria mais, devolva "mensagens": [].` : '';
   const user = `Conversa completa com o cliente ${lead.nome || ''} (${lead.numero || lead.jid}):\n\n${hist}${atraso}${retorno}\n\nEscreva a próxima resposta da Renata seguindo as regras. Lembre: leia tudo, responda só o que foi perguntado.`;
   const r = await iaCli().messages.create({
-    model: CFG.modelo, max_tokens: 900, system: sistema,
+    model: CFG.modelo, max_tokens: 1600, system: sistema,
     messages: [{ role: 'user', content: user }],
   });
   const txt = r.content.map(c => c.text || '').join('').trim();
@@ -185,7 +186,7 @@ async function responder(jid) {
 
   const reservadas = await agenda();
   let dec;
-  try { dec = await pensar(lead, reservadas); }
+  try { dec = await pensar(lead, reservadas).catch(e => { log('IA falhou, tentando de novo', e.message.slice(0, 80)); return pensar(lead, reservadas); }); }
   catch (e) { log('ERRO IA', e.message); await avisarRenata(`Não consegui responder ${lead.nome || lead.numero || jid}. Responda você, por favor.`); return; }
 
   if (!dec.sobre) {
@@ -202,6 +203,8 @@ async function responder(jid) {
     await enviar(jid, { text: t });
     lead.historico.push({ de: 'renata', texto: t, quando: agoraTxt() });
   }
+  const primeiraVez = !lead.historico.some(h => h.de === 'renata');
+  if (primeiraVez && dec.mensagens.length) dec.fotos = true;
   if (dec.fotos) {
     for (const f of CFG.fotos.slice(0, 4)) {
       try { await enviar(jid, { image: { url: `${CFG.site}/${f}` } }); await dormir(1500); } catch (e) { log('ERRO foto', f, e.message); }
@@ -374,6 +377,20 @@ async function seguirClientes() {
   } finally { seguindo = false; }
 }
 setInterval(() => seguirClientes().catch(e => log('ERRO retornos', e.message)), 30 * 60e3);
+// cliente que ficou sem resposta (erro, queda, etc.): tenta de novo a cada 10 min
+setInterval(() => {
+  if (estado.pausadoGeral || !sock?.user) return;
+  const agora = Date.now();
+  for (const l of Object.values(leads)) {
+    if (l.ignorar || l.chamouRenata || (l.pausadoAte && agora < l.pausadoAte) || timers[l.jid]?._idleTimeout > 0 && !timers[l.jid]._destroyed) continue;
+    const u = l.historico[l.historico.length - 1];
+    if (u && u.de === 'cliente' && agora - (l.ultimaAtividade || 0) > 10 * 60e3 && agora - (l.ultimaAtividade || 0) < 3 * 86400e3 && (l.tentativasPend || 0) < 3) {
+      l.tentativasPend = (l.tentativasPend || 0) + 1; salvar();
+      log('cliente sem resposta, tentando de novo', l.jid);
+      agendar(l.jid);
+    }
+  }
+}, 10 * 60e3);
 
 // ---------- relatório 12h e 20h ----------
 const REL_FILE = path.join(DATA, 'relatorio.json');
@@ -515,7 +532,7 @@ async function iniciar(modoParear, numeroParear) {
           const hist = historicoDoNumero(pn);
           const etiq = chatsEtiquetados.has(jid) || chatsEtiquetados.has(pn);
           const textoTodo = hist.map(h => h.texto).join(' ') + ' ' + texto;
-          if (etiq || (hist.length && PALAVRAS_CASA.test(textoTodo))) {
+          if (etiq) {
             lead = leads[jid] = { jid, numero: pn.split('@')[0], nome: msg.pushName || '', historico: hist, desde: Date.now(), origem: etiq ? 'etiqueta' : 'historico' };
             log('conversa antiga da casa reconhecida', jid, lead.origem, hist.length, 'msgs');
             etiquetar(jid).catch(() => {});
@@ -537,7 +554,7 @@ async function iniciar(modoParear, numeroParear) {
         const tipo = tipoDe(msg);
         const ad = anuncioDe(msg);
         lead.historico.push({ de: 'cliente', texto: (ad ? `[veio do anúncio "${ad.title || ''}"] ` : '') + (texto || `[mandou ${tipo}]`), quando: agoraTxt() });
-        lead.ultimaAtividade = Date.now(); lead.followups = 0; lead.retorno = 0;
+        lead.ultimaAtividade = Date.now(); lead.followups = 0; lead.retorno = 0; lead.tentativasPend = 0;
         salvar();
         if (tipo === 'audio' && !texto) await avisarRenata(`${lead.nome || lead.numero} mandou um ÁUDIO. Eu não consigo ouvir, escute você, por favor.`);
         agendar(jid);
