@@ -1,0 +1,9 @@
+#!/bin/bash
+cd /opt/casa-eusebio-atendente && ./node/bin/node -e '
+const L=JSON.parse(require("fs").readFileSync("dados/leads.json","utf8"));
+let out="ATENDIMENTOS CASA EUSEBIO - "+new Date().toLocaleString("pt-BR",{timeZone:"America/Fortaleza"})+"\n\n";
+for(const l of Object.values(L)){out+="==== "+(l.nome||"sem nome")+" | "+(l.numero||l.jid)+" | origem: "+l.origem+(l.ignorar?" | IGNORADO":"")+(l.pausadoAte>Date.now()?" | PAUSADO":"")+"\n";
+for(const h of l.historico.slice(-30))out+="["+h.quando+"] "+(h.de==="cliente"?"CLIENTE":"RENATA/ROBO")+": "+h.texto.replace(/\n/g," ")+"\n";out+="\n";}
+require("fs").writeFileSync("/root/atendimentos.txt",out);console.log("Conversas:",Object.keys(L).length);'
+grep -E "ERRO|chamei|retorno enviado|não é sobre" dados/atendente.log | tail -n 40 >> /root/atendimentos.txt
+echo "ARQUIVO PRONTO: /root/atendimentos.txt"

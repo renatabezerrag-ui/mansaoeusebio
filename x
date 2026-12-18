@@ -1,2 +1,2 @@
 #!/bin/bash
-cd /opt/casa-eusebio-atendente && curl -fsSL -o bot.js https://raw.githubusercontent.com/renatabezerrag-ui/mansaoeusebio/295fbbc22904f613b7b4a2c68beb2935e3c47488/bot.js && ./parear.sh
+cd /opt/casa-eusebio-atendente && curl -fsSL -o bot.js https://raw.githubusercontent.com/renatabezerrag-ui/mansaoeusebio/84e5a955b5a19fd49c75db4bf27e0259bb88420e/bot.js && ./parear.sh
