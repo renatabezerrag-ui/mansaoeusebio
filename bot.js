@@ -117,11 +117,12 @@ ${reservadas ? calendarioTexto(reservadas) : 'AGENDA INDISPONÍVEL AGORA: não c
 
 COMO RESPONDER (formato obrigatório):
 Responda SOMENTE com um JSON, sem nada antes ou depois:
-{"sobre_a_casa": true/false, "mensagens": ["texto 1", "texto 2"], "enviar_fotos": true/false, "avisar_renata": "texto ou null", "visita": {"dia": "DD/MM", "hora": "HH:MM", "nome": "..."} ou null}
+{"sobre_a_casa": true/false, "mensagens": ["texto 1", "texto 2"], "enviar_fotos": true/false, "avisar_renata": "texto ou null", "chamar_renata": true/false, "visita": {"dia": "DD/MM", "hora": "HH:MM", "nome": "..."} ou null}
 - "mensagens": 1 a 3 mensagens curtas de WhatsApp. Lista vazia [] se não houver nada a dizer agora (ex.: o cliente só agradeceu ou mandou "ok").
 - "sobre_a_casa": false se a conversa NÃO for sobre a mansão; nesse caso "mensagens" deve ser [].
 - "enviar_fotos": true só se o cliente pediu fotos. As fotos são enviadas automaticamente; nas mensagens, diga só algo como "Vou te mandar umas fotos" e mande também o site.
-- "avisar_renata": preencha quando a regra mandar passar para a Renata, quando marcar visita, ou quando o cliente quiser fechar. Escreva curto, com o que ela precisa saber.
+- "chamar_renata": true quando a regra QUANDO CHAMAR A RENATA mandar (visita, fechar, desconto, pergunta que não está nas regras, reclamação). A Renata assume o cliente.
+- "avisar_renata": sempre que "chamar_renata" for true, escreva aqui um resumo curto pra Renata: o que o cliente quer (datas, tipo de evento, nº de pessoas) e o que ele perguntou ou pediu. Também use para outros avisos importantes.
 - "visita": preencha só quando dia e horário estiverem combinados com o cliente.`;
   const hist = lead.historico.slice(-40).map(h => `${h.de === 'cliente' ? 'CLIENTE' : 'RENATA'} (${h.quando}): ${h.texto}`).join('\n');
   const retorno = lead.retorno ? `\n\nRETORNO (follow-up nº ${lead.retorno}): o cliente parou de responder desde ${lead.historico[lead.historico.length - 1].quando}. Siga a seção RETORNO NO DIA SEGUINTE das regras.` : '';
@@ -144,6 +145,7 @@ function analisar(txt) {
     fotos: j.enviar_fotos === true,
     avisar: typeof j.avisar_renata === 'string' && j.avisar_renata.trim() && j.avisar_renata !== 'null' ? j.avisar_renata.trim() : null,
     visita: j.visita && typeof j.visita === 'object' ? j.visita : null,
+    chamar: j.chamar_renata === true,
   };
 }
 
@@ -212,8 +214,16 @@ async function responder(jid) {
   lead.ultimaAtividade = Date.now();
   salvar();
   if (dec.visita) lead.visita = dec.visita;
-  if (dec.avisar || dec.visita) {
-    const v = dec.visita ? `\n📅 *Visita marcada:* ${dec.visita.dia} às ${dec.visita.hora}${dec.visita.nome ? ' — ' + dec.visita.nome : ''}` : '';
+  if (dec.chamar) {
+    lead.chamouRenata = Date.now();
+    lead.pausadoAte = Date.now() + 48 * 3600e3; // a Renata assume; o robô fica quieto 48h nessa conversa
+    salvar();
+    const link = lead.numero ? `\nAbrir conversa: https://wa.me/${lead.numero}` : '';
+    const v = dec.visita ? `\n📅 Visita pedida: ${dec.visita.dia || '?'} ${dec.visita.hora || ''}` : '';
+    await avisarRenata(`🚨 *ATENDA ESTE CLIENTE*\n${lead.nome || 'Cliente'} ${lead.numero ? '(' + lead.numero + ')' : ''}\n${dec.avisar || 'Precisa falar com você.'}${v}${link}\n\n(Parei de responder ele. Mande #retomar ${lead.numero || ''} se quiser que eu volte.)`);
+    log('chamei a Renata', jid);
+  } else if (dec.avisar || dec.visita) {
+    const v = dec.visita ? `\n📅 *Visita:* ${dec.visita.dia} às ${dec.visita.hora}${dec.visita.nome ? ' — ' + dec.visita.nome : ''}` : '';
     await avisarRenata(`Cliente: ${lead.nome || ''} ${lead.numero ? '(' + lead.numero + ')' : ''}\n${dec.avisar || ''}${v}`);
   }
   log('respondi', jid, dec.mensagens.length, 'mensagens');
@@ -242,11 +252,13 @@ async function comando(texto) {
   } else if (t.startsWith('#retomar ')) {
     const n = t.replace(/\D/g, '');
     const l = Object.values(leads).find(x => (x.numero || x.jid).includes(n));
-    if (l) { l.pausadoAte = 0; salvar(); await avisarRenata(`Voltei a atender ${l.nome || l.numero}.`); }
+    if (l) { l.pausadoAte = 0; l.chamouRenata = 0; salvar(); await avisarRenata(`Voltei a atender ${l.nome || l.numero}.`); }
+  } else if (t === '#relatorio' || t === '#relatório') {
+    await avisarRenata(montarRelatorio(rel.ultimo));
   } else if (t === '#revisar') {
     montarLeadsDoHistorico(); revisarPendentes().catch(e => log('ERRO revisão', e.message));
   } else if (t === '#ajuda') {
-    await avisarRenata('#pausar — para tudo\n#ligar — volta a atender\n#status — situação\n#incluir 85999999999 — atender um número\n#retomar 85999999999 — voltar a atender quem você assumiu\n#revisar — revisar e responder as conversas pendentes do anúncio');
+    await avisarRenata('#pausar — para tudo\n#ligar — volta a atender\n#status — situação\n#incluir 85999999999 — atender um número\n#retomar 85999999999 — voltar a atender quem você assumiu\n#revisar — revisar e responder as conversas pendentes do anúncio\n#relatorio — relatório agora');
   }
 }
 
@@ -345,7 +357,7 @@ async function seguirClientes() {
   try {
     const agora = Date.now();
     const lista = Object.values(leads).filter(l => !l.ignorar && l.historico.length && l.ultimaAtividade
-      && (l.followups || 0) < 2 && !l.visita && !(l.pausadoAte && agora < l.pausadoAte)
+      && (l.followups || 0) < 2 && !l.visita && !l.chamouRenata && !(l.pausadoAte && agora < l.pausadoAte)
       && l.historico[l.historico.length - 1].de === 'renata'
       && agora - l.ultimaAtividade > ((l.followups || 0) === 0 ? 20 : 44) * 3600e3);
     for (const l of lista) {
@@ -362,6 +374,46 @@ async function seguirClientes() {
   } finally { seguindo = false; }
 }
 setInterval(() => seguirClientes().catch(e => log('ERRO retornos', e.message)), 30 * 60e3);
+
+// ---------- relatório 12h e 20h ----------
+const REL_FILE = path.join(DATA, 'relatorio.json');
+let rel = { ultimo: Date.now() - 12 * 3600e3, enviados: {} };
+try { rel = { ...rel, ...JSON.parse(fs.readFileSync(REL_FILE, 'utf8')) }; } catch {}
+function montarRelatorio(desde) {
+  const L = Object.values(leads);
+  const ativos = L.filter(l => (l.ultimaAtividade || 0) >= desde || (l.desde || 0) >= desde || (l.chamouRenata || 0) >= desde);
+  const novos = L.filter(l => (l.desde || 0) >= desde && !l.ignorar);
+  const chamou = L.filter(l => (l.chamouRenata || 0) >= desde);
+  const esperando = L.filter(l => l.chamouRenata && !l.ignorar && l.historico.length && l.historico[l.historico.length - 1].de === 'cliente');
+  const semResp = L.filter(l => !l.ignorar && !l.chamouRenata && l.historico.length && l.historico[l.historico.length - 1].de === 'renata' && (l.ultimaAtividade || 0) < Date.now() - 6 * 3600e3);
+  const resp = L.reduce((n, l) => n + (l.respostas || []).filter(t => t >= desde).length, 0);
+  const nome = l => `${l.nome || 'sem nome'}${l.numero ? ' (' + l.numero.replace(/^55/, '') + ')' : ''}`;
+  const ultimaCli = l => { const m = [...l.historico].reverse().find(h => h.de === 'cliente'); return m ? m.texto.replace(/\[veio do anúncio[^\]]*\]\s*/, '').slice(0, 70) : ''; };
+  const status = l => l.ignorar ? 'não era da casa' : l.chamouRenata ? '🚨 passei pra você' : l.visita ? '📅 visita' : (l.pausadoAte && Date.now() < l.pausadoAte) ? '👩 você está atendendo' : l.historico.length && l.historico[l.historico.length - 1].de === 'cliente' ? '⏳ aguardando resposta' : (l.followups ? `🔁 retorno ${l.followups}` : '💬 respondido, aguardando cliente');
+  let t = `📊 *RELATÓRIO CASA EUSÉBIO*\n${new Date().toLocaleString('pt-BR', { timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}\n\n`;
+  t += `Clientes novos: ${novos.length}\nConversas com movimento: ${ativos.filter(l => !l.ignorar).length}\nMensagens que eu mandei: ${resp}\nPassei pra você: ${chamou.length}\n`;
+  if (esperando.length) t += `\n🚨 *ESPERANDO VOCÊ* (${esperando.length}):\n` + esperando.map(l => `• ${nome(l)}: "${ultimaCli(l)}"`).join('\n') + '\n';
+  const lista = ativos.filter(l => !l.ignorar).slice(-25);
+  if (lista.length) t += `\n*Atendimentos:*\n` + lista.map(l => `• ${nome(l)} — ${status(l)}${ultimaCli(l) ? '\n   "' + ultimaCli(l) + '"' : ''}`).join('\n') + '\n';
+  t += `\nClientes que não respondem há +6h: ${semResp.length} (eu mando retorno no dia seguinte)`;
+  return t;
+}
+async function talvezRelatorio() {
+  if (!sock?.user) return;
+  const agora = new Date().toLocaleString('en-CA', { timeZone: 'America/Fortaleza', hour12: false });
+  const [dia, hora] = [agora.slice(0, 10), agora.slice(12, 14)];
+  for (const h of ['12', '20']) {
+    const chave = dia + ' ' + h;
+    if (hora === h && !rel.enviados[chave]) {
+      rel.enviados[chave] = true;
+      await avisarRenata(montarRelatorio(rel.ultimo));
+      rel.ultimo = Date.now();
+      try { fs.writeFileSync(REL_FILE, JSON.stringify(rel)); } catch {}
+      log('relatório enviado', chave);
+    }
+  }
+}
+setInterval(() => talvezRelatorio().catch(e => log('ERRO relatório', e.message)), 60e3);
 
 process.on('unhandledRejection', (e) => log('aviso:', e?.message || e, (e?.stack || '').split('\n').slice(1, 3).join(' | ').slice(0, 200)));
 process.on('uncaughtException', (e) => log('erro:', e?.message || e));
