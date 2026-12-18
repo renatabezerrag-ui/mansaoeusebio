@@ -1,2 +1,2 @@
 #!/bin/bash
-cd /opt/casa-eusebio-atendente && curl -fsSL -o bot.js https://raw.githubusercontent.com/renatabezerrag-ui/mansaoeusebio/65229d7db95643d24c9d7a02a083bd339d653e1f/bot.js && systemctl restart casa-eusebio-atendente && sleep 8 && echo "ATENDENTE: $(systemctl is-active casa-eusebio-atendente)" && tail -n 5 dados/atendente.log | cut -c1-140
+cd /opt/casa-eusebio-atendente && for f in bot.js regras.txt; do curl -fsSL -o $f https://raw.githubusercontent.com/renatabezerrag-ui/mansaoeusebio/295fbbc22904f613b7b4a2c68beb2935e3c47488/$f || exit 1; done && systemctl restart casa-eusebio-atendente && sleep 8 && echo "ATENDENTE: $(systemctl is-active casa-eusebio-atendente)" && grep -c "PRIMEIRA RESPOSTA" regras.txt | sed 's/^/regras novas: /'
